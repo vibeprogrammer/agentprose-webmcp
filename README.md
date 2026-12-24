@@ -170,16 +170,26 @@ Docs: [salnikov.no/agentprose/wordpress](https://salnikov.no/agentprose/wordpres
 
 A **private** dataset or token can't go in a page, because every visitor can read it. For those, use **proxy mode**: `proxy: 'https://you.example/cms'` sends every request to your endpoint, and your server adds the credential. [examples/proxy](examples/proxy/) has a 30-line Cloudflare Worker and a Node server. agentprose **refuses to start** with credentials shaped like management keys: Contentful `CFPAT-…`, Sanity `sk…` and Ghost Admin keys. Details are in [docs/adapters.md](docs/adapters.md).
 
-## Browser support
+## WebMCP spec support
 
-| Environment | Behaviour |
-|---|---|
-| Chrome with `chrome://flags/#enable-webmcp-testing`, or the WebMCP origin trial | Native `document.modelContext`. Tested end-to-end in Chromium 156. |
-| Any other browser | agentprose loads the pinned [MCP-B polyfill](https://www.npmjs.com/package/@mcp-b/webmcp-polyfill) (9 KB gzipped, from jsDelivr with an integrity hash, or from agentprose Cloud when you use the Cloud snippet) **after the page has loaded**, and registers into its `document.modelContext`. Nothing is loaded when the page already has WebMCP. Tested end-to-end. `data-polyfill="off"` turns it off. |
-| Older polyfills exposing `navigator.modelContext` | Used as a fallback (`legacy` mode); no polyfill is loaded. |
-| Polyfill blocked (strict CSP, offline) or turned off | Registers nothing, throws nothing, changes nothing. Tools stay callable via `window.AgentProse.instance.call()`. |
+agentprose follows [Chrome's WebMCP updates](https://developer.chrome.com/docs/ai/webmcp/updates) and the [W3C Community Group draft](https://webmachinelearning.github.io/webmcp/) (24 December 2026). These are evolving experimental APIs, not a W3C Standard or a claim of universal browser/agent support.
 
-WebMCP runs only in secure contexts (HTTPS or localhost). Embedded frames need the `tools` Permissions Policy feature. agentprose registers tools with an `AbortSignal`, so `destroy()` removes them cleanly, and it never calls the removed `provideContext` or `unregisterTool`. See [docs/browser-support.md](docs/browser-support.md).
+One canonical tool definition is registered through **one** capability-detected adapter, in this order:
+
+1. **Latest draft:** `window.toolManager.registerTool` with nested `naturalLanguageProperties`, input/output schemas and enum annotations. The inspector observes asynchronous `ToolSource` changes and calls `Tool.execute()` without decoding legitimate string results.
+2. **Chrome document API:** `document.modelContext.registerTool` with an `AbortSignal`, flat schemas and historical boolean annotations; `getTools()` / `executeTool()` for discovery and invocation.
+3. **Older runtimes:** `navigator.modelContext`, unless `legacy: false`, including returned unregister handles.
+4. **No usable API:** the configurable pinned MCP-B polyfill after page load; if disabled or blocked, tools remain callable through `window.AgentProse.instance.call()`.
+
+No dual registration, no polyfill over a working newest API, and no downgrade after a registration/security error. Existing `native` / `legacy` / `none` mode values are unchanged: `native` is a registration-path label, **not proof of browser-agent connectivity**. A polyfill supplies a compatible page API, not a browser's AI agent.
+
+Built-in output schemas include normal results and returned error envelopes. Custom `ToolDefinition.outputSchema` is optional; omitted schemas default to permissive `{}` for compatibility. Explicit enum annotations take precedence over old booleans; absent/false trust hints never imply trusted output. Hints are metadata, not enforced permissions.
+
+`exposedTo` remains an alias for `exposedToOrigins` (the latter wins). The adapter emits the selected generation's spelling. Latest-only `composedUnderAncestorOrigins` is separate from web-to-web visibility; browser-agent frame composition also needs the embedder's `tool-composition` policy. Older document implementations use the historical `tools` policy. Cross-origin visibility/composition is opt-in, never wildcard by default.
+
+Verified on Chrome for Testing **157.0.8103.78**, with experimental web-platform features for the document API, and unflagged for the real MCP-B polyfill/direct paths. The newest Manager/ToolSource shape and navigator fallback are covered by contract fixtures/mocked globals; **native newest-draft and Chrome 160 execution remain unverified**. E2e helpers extract Tool fields inside the browser to avoid Chrome 160's opaque-Tool serialization hazard.
+
+WebMCP needs HTTPS or localhost. Registration cleanup uses its own abort signal; this does not cancel an already-running call. Execution signals are forwarded to custom tools, but built-in network cancellation is not promised end-to-end. `waitForToolsUntil` is used when present; start the script early—late loading cannot guarantee inclusion in an agent's first snapshot. See [browser support](docs/browser-support.md) for details.
 
 ## Works with MCP-B
 

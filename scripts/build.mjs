@@ -66,7 +66,8 @@ writeFileSync('dist/sizes.json', JSON.stringify(report, null, 2));
 const [core, engine] = report;
 // core+engine was 16,384 B until 0.1.2, which added 256 B for the polyfill's integrity hash and version pinning,
 // and 16,640 B until 0.1.3, which added 768 B for owner notes, contact details and get_contact_info.
-const BUDGET = { core: 10240, total: 17408 };
+// 0.1.7 adds latest-draft registration adapters and built-in output schemas (+~1 KB gzip).
+const BUDGET = { core: 11264, total: 18432 };
 if (core.gzip > BUDGET.core || core.gzip + engine.gzip > BUDGET.total) {
   console.error(`Size budget exceeded: core ${core.gzip} B (max ${BUDGET.core}), core+engine ${core.gzip + engine.gzip} B (max ${BUDGET.total}).`);
   process.exit(1);

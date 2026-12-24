@@ -49,7 +49,7 @@ describe('get_contact_info and owner details in get_site_info', () => {
   it('is registered (read-only) when contact details, a contact link or a Cloud key are configured', () => {
     for (const cfg of [{ contact: { email: 'a@b.co' } }, { links: { contact: 'https://ex.com/c' } }, { analytics: 'https://agentprose.cloud/v1/collect', analyticsKey: 'pk_x' }]) {
       const t = createAgentTools({ adapter: staticAdapter(posts), register: false, ...cfg }).tools.find((x) => x.name === 'get_contact_info');
-      expect(t?.annotations).toEqual({ readOnlyHint: true, untrustedContentHint: true });
+      expect(t?.annotations).toEqual({ readOnlyHint: true, untrustedContentHint: true, audienceHint: 'user' });
     }
     const off = createAgentTools({ adapter: staticAdapter(posts), register: false, analyticsKey: 'pk_x', siteInfo: false }).tools.map((t) => t.name);
     expect(off).not.toContain('get_contact_info');
@@ -137,10 +137,10 @@ describe('inspector: native executeTool tolerance', () => {
     expect(await nativeRun(mc, { name: 'x' }, { q: 1 })).toEqual({ got: { q: 1 } });
     expect(mc.executeTool).toHaveBeenCalledTimes(1);
   });
-  it('retries once with a JSON string when the browser wants string input (read-only tools only)', async () => {
+  it('retries only an explicit old input-parser rejection', async () => {
     const mc = {
       executeTool: vi.fn(async (_t: unknown, i: unknown) => {
-        if (typeof i !== 'string') throw new TypeError('input must be a string');
+        if (typeof i !== 'string') throw new TypeError('Failed to parse input');
         return { got: JSON.parse(i) };
       }),
     };

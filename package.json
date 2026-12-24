@@ -1,6 +1,6 @@
 {
   "name": "agentprose",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Make any blog or CMS readable by AI agents through WebMCP — one script tag, zero config, read-only tools for articles, search, sections and citations.",
   "keywords": [
     "webmcp",
@@ -97,6 +97,7 @@
   "devDependencies": {
     "@mcp-b/webmcp-polyfill": "6.0.3",
     "@types/node": "^22.20.5",
+    "ajv": "^8.20.0",
     "esbuild": "^0.24.2",
     "groq-js": "^2.0.1",
     "happy-dom": "^15.11.7",

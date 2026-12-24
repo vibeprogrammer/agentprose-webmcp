@@ -1,5 +1,6 @@
 import type { Config, ToolCallEvent, ToolDefinition } from './types';
 import { addScript } from './script';
+import { selectApi, descriptor, registrationOptions } from './webmcp';
 
 export type Mode = 'native' | 'legacy' | 'none';
 
@@ -8,14 +9,6 @@ export interface Registration {
   registered: string[];
   failed: { name: string; error: string }[];
   unregister(): void;
-}
-
-function ctx(): { api: any; mode: Mode } {
-  const d: any = typeof document !== 'undefined' ? document : undefined;
-  const n: any = typeof navigator !== 'undefined' ? navigator : undefined;
-  if (d?.modelContext?.registerTool) return { api: d.modelContext, mode: 'native' };
-  if (n?.modelContext?.registerTool) return { api: n.modelContext, mode: 'legacy' };
-  return { api: undefined, mode: 'none' };
 }
 
 const sid = Math.random().toString(36).slice(2, 10);
@@ -80,14 +73,15 @@ export function instrument(t: ToolDefinition, cfg: Config): ToolDefinition {
 }
 
 /**
- * Registers tools with WebMCP. Uses document.modelContext (the current draft); falls back to a
- * polyfill's legacy navigator.modelContext when allowed; does nothing (and never throws) otherwise.
+ * Registers once on the newest available capability. Validation/security failures are reported,
+ * never replayed on an older API. Registration abort is separate from execution cancellation.
  */
 export async function register(tools: ToolDefinition[], cfg: Config): Promise<Registration> {
-  const { api, mode } = ctx();
+  const { api, kind } = selectApi(cfg.legacy !== false);
+  const mode: Mode = kind === 'none' ? 'none' : kind === 'navigator' ? 'legacy' : 'native';
   const ac = new AbortController();
   const out: Registration = { mode, registered: [], failed: [], unregister: () => ac.abort() };
-  if (!api || (mode === 'legacy' && cfg.legacy === false)) return { ...out, mode: 'none' };
+  if (!api) return { ...out, mode: 'none' };
   const handles: any[] = [];
   out.unregister = () => {
     ac.abort();
@@ -101,10 +95,9 @@ export async function register(tools: ToolDefinition[], cfg: Config): Promise<Re
   };
   await Promise.all(
     tools.map(async (t) => {
-      const def: any = { name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema || { type: 'object', properties: {} }, execute: t.execute };
-      if (t.annotations) def.annotations = t.annotations;
       try {
-        const h = mode === 'native' ? await api.registerTool(def, { signal: ac.signal, ...(cfg.exposedTo?.length ? { exposedTo: cfg.exposedTo } : {}) }) : await api.registerTool(def);
+        const def = descriptor(t, kind);
+        const h = kind === 'navigator' ? await api.registerTool(def) : await api.registerTool(def, registrationOptions(cfg, kind, ac.signal));
         handles.push(h);
         out.registered.push(t.name);
       } catch (e: any) {
@@ -117,13 +110,13 @@ export async function register(tools: ToolDefinition[], cfg: Config): Promise<Re
 }
 
 /**
- * Loads a polyfill script and resolves once document.modelContext exists, the script fails, or 10 s pass.
+ * Loads a polyfill script and resolves once a usable registration API exists, the script fails, or 10 s pass.
  * `integrity` (an SRI hash) makes the browser refuse the file unless it is exactly the expected one.
  */
-export function loadPolyfill(src: string, integrity?: string): Promise<boolean> {
+export function loadPolyfill(src: string, integrity?: string, legacy = true): Promise<boolean> {
   return new Promise((resolve) => {
-    if ((document as any).modelContext) return resolve(true);
-    const done = () => resolve(!!(document as any).modelContext);
+    if (selectApi(legacy).api) return resolve(true);
+    const done = () => resolve(!!selectApi(legacy).api);
     addScript(src, done, integrity);
     setTimeout(done, 1e4);
   });

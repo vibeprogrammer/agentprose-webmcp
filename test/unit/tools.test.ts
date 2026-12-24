@@ -24,7 +24,7 @@ describe('built-in tools', () => {
     for (const x of t) {
       expect(x.description.length).toBeGreaterThan(40);
       expect(x.inputSchema?.type).toBe('object');
-      expect(x.annotations).toEqual({ readOnlyHint: true, untrustedContentHint: true });
+      expect(x.annotations).toEqual({ readOnlyHint: true, untrustedContentHint: true, audienceHint: 'user' });
     }
   });
   it('get_current_article returns markdown, metadata and sections of the page', async () => {

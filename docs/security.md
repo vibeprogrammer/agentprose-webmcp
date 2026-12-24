@@ -4,7 +4,7 @@
 
 | Risk | Mitigation |
 |---|---|
-| Prompt injection through post content (comments, quotes, guest posts) | Every content tool carries `untrustedContentHint: true`, so agents treat output as data. Output stays plain Markdown: no hidden elements, `aria-hidden`, `[hidden]`, scripts or styles. |
+| Prompt injection through post content (comments, quotes, guest posts) | Every content tool carries an untrusted-output hint (`outputTrustHint: 'untrusted'` or historical `untrustedContentHint: true`), asking agents to treat output as data. Hints are not enforcement. Output stays plain Markdown: no hidden elements, `aria-hidden`, `[hidden]`, scripts or styles. |
 | Leaking CMS secrets | Only public delivery credentials are supported in the page. Management/admin token shapes (Contentful `CFPAT-`, Sanity `sk…`, Ghost Admin `id:secret`) make the adapter throw. Proxy mode keeps private tokens on a server. |
 | Acting as an open proxy / SSRF | The auto source fetches only same-origin URLs (pages, feeds, sitemaps, llms.txt, index). `get_post` refuses URLs on other origins. |
 | Agents changing state | Built-in tools are `readOnlyHint: true`. `navigate_to` is opt-in, same-origin only, and not marked read-only. |
@@ -22,7 +22,7 @@ agentprose's own code never needs a second script. One optional file can load ne
 **When it loads.** Only from the script-tag build (`agentprose.min.js`), and only if all of these hold:
 
 1. The page has finished loading (`load` event), so it never competes with your page.
-2. The page still has no WebMCP: no native `document.modelContext`, no `@mcp-b/global`, no extension, no legacy `navigator.modelContext`.
+2. The page still has no WebMCP: no native `window.toolManager` or `document.modelContext`, no `@mcp-b/global`, no extension, no legacy `navigator.modelContext`.
 3. You haven't turned it off (`data-polyfill="off"`).
 
 In Chrome with native WebMCP it never loads. The npm API (`createAgentTools()`) leaves it off unless you pass `polyfill`.

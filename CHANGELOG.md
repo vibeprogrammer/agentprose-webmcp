@@ -9,6 +9,22 @@ Tooling around the library:
 ### Changed
 - WordPress plugin 0.1.6 (`wordpress-plugin/`): bundles agentprose 0.1.6 (`node wordpress-plugin/sync.mjs 0.1.6`); reaches wordpress.org once it is committed to SVN (trunk + `tags/0.1.6`).
 
+## [0.1.7] - 2026-12-24
+
+### Added
+- Feature-detected latest WebMCP draft adapter (`window.toolManager`, nested schemas/metadata, enum hints and origin-option translation), with document, navigator and polyfill/direct fallback. One selected registration root; no security-error downgrade.
+- Output schemas for built-ins, compatible optional custom output schemas, new enum annotation inputs and latest origin config aliases. Existing public modes, config, error envelopes and analytics are retained.
+- Asynchronous ToolSource discovery and Tool.execute consumption in the inspector, plus capability-detected readiness signaling.
+
+### Fixed
+- Chrome 160 opaque Tool serialization hazard in e2e: extract fields inside the browser. Literal new-API string results are preserved; historical JSON-text decoding stays on the old execution path.
+- Arbitrary tool TypeErrors no longer trigger automatic invocation replay. The historical string-input retry requires an explicit input-parser rejection.
+- E2e enables the experimental web-platform features needed by available Chrome 157 and probes native support on a polyfill-disabled fixture.
+
+### Changed
+- Core gzip budget 10,240 → 11,264 B; core+engine 17,408 → 18,432 B, explicitly allowing the compatibility adapter and output schemas. No lazy-loading redesign or polyfill package change.
+- Spec support docs distinguish native browser evidence from latest-draft contract fixtures. Native latest-draft/Chrome 160 and cross-origin policy scenarios remain unverified.
+
 ## [Enonic app 0.1.6] - 2026-12-07
 
 Enonic XP app release (`enonic-v0.1.6`). Bundles agentprose 0.1.6. Jar and Maven coordinates: `no.salnikov:agentprose:0.1.6` at https://salnikov.no/agentprose/maven.

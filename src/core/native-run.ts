@@ -1,21 +1,21 @@
 /**
- * Runs a tool through the browser's own WebMCP. Current Chrome takes the input as an object; Chrome 150-era
- * builds wanted a JSON string, so a TypeError gets one retry with a string (safe here: agentprose's tools
- * are read-only). Results arrive serialized as JSON text in current builds and as values in older ones.
+ * New Tool.execute returns a JSON value (including legitimate strings), untouched.
+ * Only historical executeTool returns JSON text. Retry only an explicit pre-execution
+ * input-parser rejection, never an arbitrary tool TypeError (which could follow a side effect).
  */
-export async function nativeRun(mc: any, t: unknown, input: any): Promise<any> {
+export async function nativeRun(mc: any, t: any, input: any, opts?: { signal?: AbortSignal }): Promise<any> {
+  if (typeof t?.execute === 'function') return t.execute(input, opts);
   let r: any;
   try {
-    r = await mc.executeTool(t, input);
+    r = await mc.executeTool(t, input, opts);
   } catch (e) {
-    if (!(e instanceof TypeError)) throw e;
-    r = await mc.executeTool(t, JSON.stringify(input ?? {}));
+    if (!(e instanceof TypeError) || !e.message.includes('Failed to parse input')) throw e;
+    r = await mc.executeTool(t, JSON.stringify(input ?? {}), opts);
   }
-  if (typeof r != 'string') return r;
+  if (typeof r !== 'string') return r;
   try {
     return JSON.parse(r);
   } catch {
     return r;
   }
 }
-

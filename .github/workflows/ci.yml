@@ -23,7 +23,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - run: npm run build   # fails if the core bundle passes 10 KB gzipped
+      - run: npm run build   # fails if the core bundle passes 11 KB gzipped
       - run: node wordpress-plugin/build.mjs
       - uses: actions/upload-artifact@v4
         if: matrix.node == 22

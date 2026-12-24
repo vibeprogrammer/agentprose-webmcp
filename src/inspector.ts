@@ -1,33 +1,12 @@
 /**
  * agentprose inspector: a floating panel that lists the WebMCP tools on the page and runs them.
  * Loads with ?agentprose-inspect in the URL, data-inspector on the script tag, or this file directly.
- * Uses document.modelContext.getTools()/executeTool() when the browser has WebMCP, otherwise calls
- * agentprose's own tool registry, so it works in every browser.
+ * Observes ToolSource/Tool.execute where present, then historical modelContext discovery,
+ * otherwise agentprose's direct registry. Native Tool objects never cross realms.
  */
-import { nativeRun } from './core/native-run';
-
-type Tool = { name: string; title?: string; description: string; inputSchema?: any; annotations?: any };
+import { observeTools, type ToolView } from './core/tool-source';
 
 const w = window as any;
-
-async function sourceOfTools(): Promise<{ mode: string; tools: Tool[]; run: (t: Tool, input: any) => Promise<any> }> {
-  const mc = (document as any).modelContext;
-  if (mc?.getTools) {
-    try {
-      const tools = await mc.getTools();
-      if (tools.length) return { mode: 'Native WebMCP (document.modelContext)', tools, run: (t, i) => nativeRun(mc, t, i) };
-    } catch {
-      /* fall through */
-    }
-  }
-  await w.AgentProse?.ready;
-  const inst = w.AgentProse?.instance;
-  return {
-    mode: mc ? 'WebMCP polyfill + agentprose registry' : 'This browser has no WebMCP yet; calling agentprose’s tools directly (same code an agent runs)',
-    tools: inst?.tools || [],
-    run: (t, i) => inst.call(t.name, i),
-  };
-}
 
 const CSS = `
 :host{all:initial}
@@ -71,7 +50,13 @@ export async function mount(open = false): Promise<void> {
   host.id = 'agentprose-inspector';
   const root = host.attachShadow({ mode: 'open' });
   document.body.appendChild(host);
-  const src = await sourceOfTools();
+  const ac = new AbortController();
+  const removal = new MutationObserver(() => {
+    if (!host.isConnected) ac.abort();
+  });
+  removal.observe(document.body, { childList: true });
+  ac.signal.addEventListener('abort', () => removal.disconnect(), { once: true });
+  window.addEventListener('pagehide', () => ac.abort(), { once: true, signal: ac.signal });
   // A constructed stylesheet is not inline CSS, so a strict CSP (style-src 'self', no 'unsafe-inline') does not
   // block it the way it blocks a <style> element. Browsers without adoptedStyleSheets get the <style> as before.
   let style = `<style>${CSS}</style>`;
@@ -83,45 +68,50 @@ export async function mount(open = false): Promise<void> {
   } catch {
     /* keep the <style> fallback */
   }
-  root.innerHTML = `${style}<button class="btn" aria-expanded="${open}">🔌 Agent tools (${src.tools.length})</button>
-  <div class="panel" ${open ? '' : 'hidden'} role="dialog" aria-label="WebMCP tools on this page">
-    <header><b>WebMCP tools on this page</b><div class="mode">${esc(src.mode)}</div></header>
-    <div class="list">${src.tools
-      .map((t) => {
-        const props = t.inputSchema?.properties || {};
-        const req: string[] = t.inputSchema?.required || [];
-        return `<details data-tool="${esc(t.name)}"><summary><code class="name">${esc(t.name)}</code>${t.annotations?.readOnlyHint ? '<span class="ro">read-only</span>' : ''}</summary>
-        <div class="body"><p class="desc">${esc(t.description)}</p><form>${Object.entries(props).map(([k, s]) => field(k, s, req.includes(k))).join('')}<button class="run" type="submit">Run ${esc(t.name)}</button></form><div class="out"></div></div></details>`;
-      })
-      .join('')}</div></div>`;
-  const btn = root.querySelector('.btn') as HTMLButtonElement;
-  const panel = root.querySelector('.panel') as HTMLElement;
-  btn.onclick = () => {
-    panel.hidden = !panel.hidden;
-    btn.setAttribute('aria-expanded', String(!panel.hidden));
-  };
-  root.querySelectorAll('details').forEach((d) => {
-    const t = src.tools.find((x) => x.name === d.getAttribute('data-tool'))!;
-    const form = d.querySelector('form')!;
-    form.onsubmit = async (e) => {
-      e.preventDefault();
-      const input: Record<string, unknown> = {};
-      new FormData(form).forEach((v, k) => {
-        if (v === '') return;
-        const s = t.inputSchema?.properties?.[k];
-        input[k] = s?.type === 'integer' || s?.type === 'number' ? Number(v) : v;
-      });
-      const out = d.querySelector('.out')!;
-      out.innerHTML = '<div class="ms">running…</div>';
-      const t0 = performance.now();
-      try {
-        const r = await src.run(t, input);
-        out.innerHTML = `<pre>${esc(JSON.stringify(r, null, 2))}</pre><div class="ms">${Math.round(performance.now() - t0)} ms · ${esc(JSON.stringify(input))}</div>`;
-      } catch (err: any) {
-        out.innerHTML = `<pre>${esc(String(err?.message || err))}</pre>`;
-      }
+  let expanded = open;
+  const render = (src: ToolView) => {
+    root.innerHTML = `${style}<button class="btn" aria-expanded="${expanded}">🔌 Agent tools (${src.tools.length})</button>
+    <div class="panel" ${expanded ? '' : 'hidden'} role="dialog" aria-label="WebMCP tools on this page">
+      <header><b>WebMCP tools on this page</b><div class="mode">${esc(src.mode)}</div></header>
+      <div class="list">${src.tools
+        .map((t) => {
+          const props = t.inputSchema?.properties || {};
+          const req: string[] = t.inputSchema?.required || [];
+          return `<details data-tool="${esc(t.name)}"><summary><code class="name">${esc(t.name)}</code>${t.annotations?.effectHint === 'none' || (!t.annotations?.effectHint && t.annotations?.readOnlyHint) ? '<span class="ro">read-only</span>' : ''}</summary>
+          <div class="body"><p class="desc">${esc(t.description || '')}</p><form>${Object.entries(props).map(([k, s]) => field(k, s, req.includes(k))).join('')}<button class="run" type="submit">Run ${esc(t.name)}</button></form><div class="out"></div></div></details>`;
+        })
+        .join('')}</div></div>`;
+    const btn = root.querySelector('.btn') as HTMLButtonElement;
+    const panel = root.querySelector('.panel') as HTMLElement;
+    btn.onclick = () => {
+      expanded = !expanded;
+      panel.hidden = !expanded;
+      btn.setAttribute('aria-expanded', String(!panel.hidden));
     };
-  });
+    root.querySelectorAll('details').forEach((d) => {
+      const t = src.tools.find((x) => x.name === d.getAttribute('data-tool'))!;
+      const form = d.querySelector('form')!;
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        const input: Record<string, unknown> = {};
+        new FormData(form).forEach((v, k) => {
+          if (v === '') return;
+          const s = t.inputSchema?.properties?.[k];
+          input[k] = s?.type === 'integer' || s?.type === 'number' ? Number(v) : v;
+        });
+        const out = d.querySelector('.out')!;
+        out.innerHTML = '<div class="ms">running…</div>';
+        const t0 = performance.now();
+        try {
+          const r = await src.run(t, input);
+          out.innerHTML = `<pre>${esc(JSON.stringify(r, null, 2))}</pre><div class="ms">${Math.round(performance.now() - t0)} ms · ${esc(JSON.stringify(input))}</div>`;
+        } catch (err: any) {
+          out.innerHTML = `<pre>${esc(err?.name ? `${err.name}: ${err.message}` : String(err))}</pre>`;
+        }
+      };
+    });
+  };
+  observeTools(render, ac.signal);
 }
 
 (w.AgentProse ||= { adapters: {} }).inspect = mount;

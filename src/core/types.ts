@@ -125,7 +125,14 @@ export interface ToolDefinition {
   title?: string;
   description: string;
   inputSchema?: Record<string, unknown>;
+  /** JSON Schema for results, including returned error envelopes. Defaults to {} for custom tools. */
+  outputSchema?: Record<string, unknown>;
   annotations?: {
+    /** New enums take precedence over legacy boolean hints when both are supplied. */
+    effectHint?: 'unknown' | 'none' | 'modifies' | 'consequential';
+    outputTrustHint?: 'unknown' | 'trusted' | 'untrusted';
+    audienceHint?: 'unknown' | 'user' | 'developer';
+    debugging?: boolean;
     readOnlyHint?: boolean;
     untrustedContentHint?: boolean;
     consequentialHint?: boolean;
@@ -192,6 +199,10 @@ export interface Config {
   analyticsKey?: string;
   /** Origins of other frames allowed to see the tools (WebMCP exposedTo). Default: none. */
   exposedTo?: string[];
+  /** Latest spelling; wins over exposedTo. Same-origin visibility is the default. */
+  exposedToOrigins?: string[];
+  /** Latest API only: ancestor origins allowed to compose tools with browser-agent content. */
+  composedUnderAncestorOrigins?: string[];
   /** Register navigate_to (opens a same-origin URL in this tab; not read-only). Default false. */
   navigate?: boolean;
   /** Called after every tool call. Hook for analytics (never receives page content). */

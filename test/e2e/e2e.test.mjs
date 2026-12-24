@@ -53,11 +53,11 @@ before(async () => {
     const p = join(indexed, f);
     writeFileSync(p, readFileSync(p, 'utf8').replace('data-inspector', `data-base="${base}indexed/" data-inspector`));
   }
-  native = await chromium.launch({ executablePath: CHROME, args: ['--enable-features=WebMCPTesting'] });
+  native = await chromium.launch({ executablePath: CHROME, args: ['--enable-features=WebMCPTesting', '--enable-experimental-web-platform-features'] });
   plain = await chromium.launch({ executablePath: CHROME });
   const probe = await native.newPage();
-  await probe.goto(base + 'bare/');
-  hasNative = await probe.evaluate(() => !!document.modelContext?.registerTool);
+  await probe.goto(base + 'nopoly/'); // never let a polyfill satisfy the native capability probe
+  hasNative = await probe.evaluate(() => typeof window.toolManager?.registerTool === 'function' || typeof document.modelContext?.registerTool === 'function');
   await probe.close();
   console.log(`# browser ${native.version()} — native WebMCP ${hasNative ? 'available' : 'NOT available (native tests skipped)'}`);
 });
@@ -70,6 +70,28 @@ after(async () => {
 
 async function open(browser, path, { init, block } = {}) {
   const page = await browser.newPage();
+  await page.addInitScript(() => {
+    // Tool objects are opaque/noncloneable in Chrome 160+. Keep identity in this realm.
+    window.__agentproseTools = async () => {
+      if (window.toolManager?.registerTool && typeof ToolSource === 'function') {
+        const ac = new AbortController();
+        const source = new ToolSource(window, { signal: ac.signal });
+        return new Promise((resolve, reject) => {
+          const timeout = setTimeout(() => { ac.abort(); reject(new Error('ToolSource discovery timed out')); }, 5000);
+          const read = () => {
+            if (!source.tools.length) return;
+            const tools = Array.from(source.tools);
+            clearTimeout(timeout);
+            ac.abort();
+            resolve(tools);
+          };
+          source.addEventListener('change', read);
+          read();
+        });
+      }
+      return (document.modelContext || navigator.modelContext).getTools();
+    };
+  });
   const errors = [];
   const cdn = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -89,16 +111,19 @@ const cdnOnline = () => fetch(POLYFILL, { method: 'HEAD' }).then((r) => r.ok).ca
 /** Calls a tool through the browser's own WebMCP implementation, as an agent would. */
 const callNative = (page, name, input = {}) =>
   page.evaluate(async ([n, i]) => {
-    const tools = await document.modelContext.getTools();
+    const tools = await window.__agentproseTools();
     const t = tools.find((x) => x.name === n);
     if (!t) throw new Error('no tool ' + n);
-    return JSON.parse(await document.modelContext.executeTool(t, i));
+    if (typeof t.execute === 'function') return t.execute(i);
+    const result = await (document.modelContext || navigator.modelContext).executeTool(t, i);
+    if (typeof result !== 'string') return result;
+    try { return JSON.parse(result); } catch { return result; }
   }, [name, input]);
 
-test('native WebMCP: tools register on document.modelContext with schemas and annotations', async (t) => {
+test('native WebMCP: tools register on the selected API with schemas and annotations', async (t) => {
   if (needsNative(t)) return;
   const { page, errors } = await open(native, 'posts/one-line-install/');
-  const tools = await page.evaluate(async () => (await document.modelContext.getTools()).map((t) => ({ name: t.name, ro: t.annotations?.readOnlyHint, untrusted: t.annotations?.untrustedContentHint, schema: t.inputSchema?.type })));
+  const tools = await page.evaluate(async () => (await window.__agentproseTools()).map((t) => ({ name: t.name, ro: t.annotations?.effectHint === 'none' || t.annotations?.readOnlyHint, untrusted: t.annotations?.outputTrustHint === 'untrusted' || t.annotations?.untrustedContentHint, schema: t.inputSchema?.type })));
   assert.deepEqual(tools.map((t) => t.name), ['get_citation', 'get_current_article', 'get_post', 'get_related_posts', 'get_section', 'get_site_info', 'get_subscribe_link', 'get_table_of_contents', 'list_posts', 'list_taxonomies', 'search_posts']);
   assert.ok(tools.every((t) => t.ro === true && t.untrusted === true && t.schema === 'object'));
   const mode = await page.evaluate(async () => (await window.AgentProse.instance.ready).mode);
@@ -179,7 +204,7 @@ test('get_related_posts and get_site_info', async (t) => {
 test('owner notes and contact details: fetched from the Cloud only when an agent asks, cleaned, then cached', async (t) => {
   if (needsNative(t)) return;
   const { page, errors, requests } = await open(native, 'owner/');
-  const names = (await page.evaluate(() => document.modelContext.getTools())).map((x) => x.name);
+  const names = await page.evaluate(async () => (await window.__agentproseTools()).map((x) => x.name));
   assert.ok(names.includes('get_contact_info'));
   assert.ok(!requests().some((r) => r.startsWith('/v1/site')), 'no /v1/site request on page load');
   const c = await callNative(page, 'get_contact_info');
@@ -225,6 +250,28 @@ test('browsers without WebMCP: by default the MCP-B polyfill loads after the pag
 
 test('SRI: a polyfill file that is not byte-for-byte the pinned one is refused by the browser; the page carries on', async () => {
   const page = await plain.newPage();
+  await page.addInitScript(() => {
+    // Tool objects are opaque/noncloneable in Chrome 160+. Keep identity in this realm.
+    window.__agentproseTools = async () => {
+      if (window.toolManager?.registerTool && typeof ToolSource === 'function') {
+        const ac = new AbortController();
+        const source = new ToolSource(window, { signal: ac.signal });
+        return new Promise((resolve, reject) => {
+          const timeout = setTimeout(() => { ac.abort(); reject(new Error('ToolSource discovery timed out')); }, 5000);
+          const read = () => {
+            if (!source.tools.length) return;
+            const tools = Array.from(source.tools);
+            clearTimeout(timeout);
+            ac.abort();
+            resolve(tools);
+          };
+          source.addEventListener('change', read);
+          read();
+        });
+      }
+      return (document.modelContext || navigator.modelContext).getTools();
+    };
+  });
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.route('**/@mcp-b/**', (r) => r.fulfill({ status: 200, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: 'window.__tampered = true; document.modelContext = { registerTool() {} };' }));
@@ -380,3 +427,72 @@ function wpFixture() {
     posts: [post(2, 'webmcp-on-wordpress', 'WebMCP on WordPress', '<p>Agents meet WordPress.</p>', [5]), post(1, 'working-with-blocks', 'Working with blocks', '<h2>Blocks 101</h2><p>Gutenberg blocks.</p>', [6])],
   };
 }
+
+test('latest draft fixture: Manager wins, opaque ToolSource tools execute once, inspector updates and tears down', async () => {
+  const init = () => {
+    // Contract fixture, NOT evidence that this browser implements the newest draft natively.
+    const defs = new Map();
+    const sources = new Set();
+    let calls = 0;
+    class Tool {
+      constructor(def) { Object.defineProperty(this, '_def', { value: def }); }
+      get name() { return this._def.name; }
+      get description() { return this._def.naturalLanguageProperties.description; }
+      get inputSchema() { return this._def.naturalLanguageProperties.inputSchema; }
+      get annotations() { return this._def.naturalLanguageProperties.annotations; }
+      execute(input, options) { calls++; return this._def.execute(input, options); }
+    }
+    const refresh = () => sources.forEach((source) => {
+      source.tools = [...defs.values()].map((def) => new Tool(def));
+      source.dispatchEvent(new Event('change'));
+    });
+    window.ToolSource = class extends EventTarget {
+      tools = [];
+      constructor(target, { signal }) {
+        super();
+        sources.add(this);
+        queueMicrotask(refresh);
+        signal.addEventListener('abort', () => { sources.delete(this); this.tools = []; });
+      }
+    };
+    window.toolManager = {
+      registerTool(def, { signal }) {
+        if (!def.naturalLanguageProperties.outputSchema) throw new Error('missing schema');
+        defs.set(def.name, def);
+        signal.addEventListener('abort', () => { defs.delete(def.name); refresh(); });
+        refresh();
+      },
+      waitForToolsUntil() {},
+    };
+    document.modelContext = { registerTool() { throw new Error('wrong registration root'); } };
+    window.__latestFixture = {
+      stats: () => ({ calls, observers: sources.size, tools: defs.size }),
+      add: () => { defs.set('string_result', { name: 'string_result', naturalLanguageProperties: { description: 'Returns a literal string', inputSchema: { type: 'object', properties: {} }, outputSchema: { type: 'string' }, annotations: null }, execute: () => '123' }); refresh(); },
+      remove: () => { defs.delete('string_result'); refresh(); },
+    };
+  };
+  const { page, errors, cdn } = await open(plain, '?agentprose-inspect', { init });
+  await page.waitForFunction(() => document.getElementById('agentprose-inspector')?.shadowRoot?.querySelectorAll('details').length === 11);
+  const result = await page.evaluate(async () => {
+    window.__latestFixture.add();
+    const tools = await window.__agentproseTools();
+    const opaque = tools.find((t) => t.name === 'string_result');
+    return { names: tools.map((t) => t.name), serialized: JSON.stringify(opaque), value: await opaque.execute({}) };
+  });
+  assert.ok(result.names.includes('string_result'));
+  assert.equal(result.serialized, '{}');
+  assert.equal(result.value, '123');
+  await page.locator('#agentprose-inspector').locator('button.btn').click();
+  const details = page.locator('#agentprose-inspector').locator('details[data-tool="string_result"]');
+  await details.waitFor();
+  await details.locator('summary').click();
+  await details.locator('button.run').click();
+  await page.waitForFunction(() => document.getElementById('agentprose-inspector')?.shadowRoot?.querySelector('details[data-tool="string_result"] pre')?.textContent === '"123"');
+  assert.equal(await page.evaluate(() => window.__latestFixture.stats().calls), 2);
+  await page.evaluate(() => window.__latestFixture.remove());
+  await details.waitFor({ state: 'detached' });
+  await page.evaluate(() => document.getElementById('agentprose-inspector').remove());
+  await page.waitForFunction(() => window.__latestFixture.stats().observers === 0);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(cdn, []);
+});
