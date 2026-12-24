@@ -434,6 +434,7 @@ test('latest draft fixture: Manager wins, opaque ToolSource tools execute once, 
     const defs = new Map();
     const sources = new Set();
     let calls = 0;
+    const readiness = [];
     class Tool {
       constructor(def) { Object.defineProperty(this, '_def', { value: def }); }
       get name() { return this._def.name; }
@@ -462,11 +463,11 @@ test('latest draft fixture: Manager wins, opaque ToolSource tools execute once, 
         signal.addEventListener('abort', () => { defs.delete(def.name); refresh(); });
         refresh();
       },
-      waitForToolsUntil() {},
+      waitForToolsUntil(promise) { readiness.push(promise); },
     };
     document.modelContext = { registerTool() { throw new Error('wrong registration root'); } };
     window.__latestFixture = {
-      stats: () => ({ calls, observers: sources.size, tools: defs.size }),
+      stats: () => ({ calls, observers: sources.size, tools: defs.size, readiness: readiness.length }),
       add: () => { defs.set('string_result', { name: 'string_result', naturalLanguageProperties: { description: 'Returns a literal string', inputSchema: { type: 'object', properties: {} }, outputSchema: { type: 'string' }, annotations: null }, execute: () => '123' }); refresh(); },
       remove: () => { defs.delete('string_result'); refresh(); },
     };
@@ -489,6 +490,7 @@ test('latest draft fixture: Manager wins, opaque ToolSource tools execute once, 
   await details.locator('button.run').click();
   await page.waitForFunction(() => document.getElementById('agentprose-inspector')?.shadowRoot?.querySelector('details[data-tool="string_result"] pre')?.textContent === '"123"');
   assert.equal(await page.evaluate(() => window.__latestFixture.stats().calls), 2);
+  assert.equal(await page.evaluate(() => window.__latestFixture.stats().readiness), 2); // bootstrap + instance
   await page.evaluate(() => window.__latestFixture.remove());
   await details.waitFor({ state: 'detached' });
   await page.evaluate(() => document.getElementById('agentprose-inspector').remove());
