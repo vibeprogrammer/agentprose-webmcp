@@ -1,5 +1,6 @@
 import type { Config, ContentAdapter, ToolDefinition } from './core/types';
 import { loadLib } from './core/lib';
+import { selectApi, signalReady } from './core/webmcp';
 import { buildTools } from './core/tools';
 import { instrument, loadPolyfill, register, type Registration } from './core/register';
 
@@ -54,17 +55,18 @@ export function createAgentTools(cfg: Config & { polyfill?: PolyfillOption; regi
     const p = cfg.polyfill;
     // Wait until the page has loaded, so a native API, @mcp-b/global or an extension can install
     // first; then fill the gap with the MCP-B polyfill only if nothing did.
-    if (p) {
+    if (p && !selectApi(cfg.legacy !== false).api) {
       if (document.readyState != 'complete') await new Promise((r) => addEventListener('load', r, { once: true }));
       // A string with a slash is a polyfill URL; true, "true" or "auto" mean the pinned MCP-B build (with SRI).
-      if (!(navigator as any).modelContext) {
+      if (!selectApi(cfg.legacy !== false).api) {
         const o = typeof p == 'object' ? p : /\//.test(p as string) ? { src: p as string } : { src: POLYFILL_URL, integrity: POLYFILL_SRI };
-        await loadPolyfill(o.src, o.integrity);
+        await loadPolyfill(o.src, o.integrity, cfg.legacy !== false);
       }
     }
     reg = await register(tools, cfg);
     return reg;
   })();
+  if (cfg.register !== false) signalReady(ready, cfg.legacy !== false);
   return {
     tools,
     source,
