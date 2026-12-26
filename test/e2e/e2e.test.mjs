@@ -630,3 +630,49 @@ test('historical document schema strings remain editable in the inspector withou
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('inspector preserves edits and pending results through tool changes and bfcache lifecycle', async () => {
+  const init = () => {
+    const context = Object.assign(new EventTarget(), { registerTool() {}, executeTool() {} });
+    let finish;
+    const tools = [{ name: 'review_search', description: 'Search without losing your work when tools change.',
+      inputSchema: { type: 'object', properties: { query: { type: 'string' } } },
+      execute: (input) => new Promise((resolve) => { finish = () => resolve({ query: input.query, answer: 'Result kept after discovery update' }); }),
+    }];
+    context.getTools = async () => tools.slice();
+    document.modelContext = context;
+    window.__reviewDiscovery = {
+      add: () => { tools.push({ name: 'unrelated_tool', description: 'An unrelated tool appeared.' }); context.dispatchEvent(new Event('toolchange')); },
+      remove: () => { tools.pop(); context.dispatchEvent(new Event('toolchange')); },
+      finish: () => finish(),
+    };
+  };
+  const { page, errors } = await open(plain, '?agentprose-inspect', { init });
+  const host = page.locator('#agentprose-inspector');
+  const row = host.locator('details[data-tool="review_search"]');
+  await row.waitFor({ state: 'attached' });
+  await host.locator('button.btn').click();
+  await row.locator('summary').click();
+  await row.locator('input').fill('my typed query');
+  await row.locator('button.run').click();
+  await page.evaluate(() => window.__reviewDiscovery.add());
+  await host.locator('details[data-tool="unrelated_tool"]').waitFor({ state: 'attached' });
+  await page.evaluate(() => window.__reviewDiscovery.finish());
+  // Let the asynchronous tool invocation settle, including on the pre-fix build
+  // where its output is written into a detached element.
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  if (process.env.REVIEW_SCREENSHOT) await page.screenshot({ path: process.env.REVIEW_SCREENSHOT });
+  assert.equal(await row.getAttribute('open'), '');
+  assert.equal(await row.locator('input').inputValue(), 'my typed query');
+  assert.match(await row.locator('.out').textContent(), /Result kept after discovery update/);
+  await page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    window.__reviewDiscovery.remove();
+  });
+  await host.locator('details[data-tool="unrelated_tool"]').waitFor({ state: 'detached' });
+  assert.equal(await row.locator('input').inputValue(), 'my typed query');
+  assert.match(await row.locator('.out').textContent(), /Result kept after discovery update/);
+  assert.deepEqual(errors, []);
+  await page.close();
+});

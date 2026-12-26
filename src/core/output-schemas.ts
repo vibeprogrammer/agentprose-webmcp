@@ -41,5 +41,5 @@ const success: Record<string, any> = {
 };
 
 export function outputSchema(name: string): Record<string, unknown> {
-  return { anyOf: [success[name], error] };
+  return { type: 'object', anyOf: [success[name], error] };
 }

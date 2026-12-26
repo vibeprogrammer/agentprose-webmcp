@@ -62,3 +62,25 @@ describe('built-in output schemas', () => {
     }
   });
 });
+
+describe('review output contract regressions', () => {
+  it('declares an object root for every built-in output schema', () => {
+    for (const t of make().tools) expect(t.outputSchema, t.name).toHaveProperty('type', 'object');
+  });
+  it('validates Sanity results without excerpt, description or body', async () => {
+    const { sanity } = await import('../../src/adapters/sanity');
+    const { parse, evaluate } = await import('groq-js');
+    const adapter = sanity({ projectId: 'p1', client: {
+      fetch: async (query, params = {}) => (await evaluate(parse(query, { params }), {
+        params, dataset: [{ _id: 'empty', _type: 'post', title: 'Empty', slug: { current: 'empty' } }],
+      })).get(),
+    } });
+    const inst = createAgentTools({ register: false, adapter });
+    for (const [name, input] of [['list_posts', {}], ['search_posts', { query: 'Empty' }], ['get_post', { slug: 'empty' }]] as const) {
+      const value = JSON.parse(JSON.stringify(await inst.call(name, input)));
+      const validate = ajv.compile(inst.tools.find((t) => t.name === name)!.outputSchema!);
+      expect(validate(value), `${name}: ${JSON.stringify(validate.errors)}`).toBe(true);
+      expect(JSON.stringify(value)).not.toContain('"summary":null');
+    }
+  });
+});

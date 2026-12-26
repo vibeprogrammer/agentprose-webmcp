@@ -28,10 +28,12 @@ export function inputSchema(tool: InspectTool): any {
 export function observeTools(update: (view: ToolView) => void, signal: AbortSignal): void {
   const w = window as any;
   const { api, kind } = selectApi();
-  const direct = async () => {
+  let generation = 0;
+  const direct = async (current = generation, unregisteredOnly = false) => {
     await w.AgentProse?.ready;
-    if (signal.aborted) return;
     const inst = w.AgentProse?.instance;
+    const registration = await inst?.ready;
+    if (signal.aborted || current !== generation || (unregisteredOnly && registration?.mode !== 'none')) return;
     update({
       mode: 'agentprose direct registry (no browser discovery)',
       tools: inst?.tools || [],
@@ -42,7 +44,11 @@ export function observeTools(update: (view: ToolView) => void, signal: AbortSign
     try {
       const source = new w.ToolSource(window, { signal });
       const refresh = () => {
-        if (!signal.aborted) update({ mode: 'WebMCP (ToolSource)', tools: Array.from(source.tools), run: (t, i, o) => nativeRun(undefined, t, i, o) });
+        const current = ++generation;
+        if (signal.aborted) return;
+        const tools: InspectTool[] = Array.from(source.tools);
+        update({ mode: 'WebMCP (ToolSource)', tools, run: (t, i, o) => nativeRun(undefined, t, i, o) });
+        if (!tools.length) void direct(current, true);
       };
       source.addEventListener('change', refresh);
       signal.addEventListener('abort', () => source.removeEventListener('change', refresh), { once: true });
@@ -53,14 +59,16 @@ export function observeTools(update: (view: ToolView) => void, signal: AbortSign
     }
   }
   if (kind !== 'tool-manager' && typeof api?.getTools === 'function' && typeof api?.executeTool === 'function') {
-    let generation = 0;
     const refresh = async () => {
       const current = ++generation;
       try {
         const tools = await api.getTools();
-        if (!signal.aborted && current === generation) update({ mode: `WebMCP (${kind}.modelContext)`, tools, run: (t, i, o) => nativeRun(api, t, i, o) });
+        if (!signal.aborted && current === generation) {
+          update({ mode: `WebMCP (${kind}.modelContext)`, tools, run: (t, i, o) => nativeRun(api, t, i, o) });
+          if (!tools.length) void direct(current, true);
+        }
       } catch {
-        if (!signal.aborted && current === generation) void direct();
+        if (!signal.aborted && current === generation) void direct(current);
       }
     };
     api.addEventListener?.('toolchange', refresh);
