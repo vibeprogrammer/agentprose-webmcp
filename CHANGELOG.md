@@ -7,7 +7,8 @@ All notable changes to this project are documented here. The format follows [Kee
 Tooling around the library:
 
 ### Changed
-- WordPress plugin 0.1.6 (`wordpress-plugin/`): bundles agentprose 0.1.6 (`node wordpress-plugin/sync.mjs 0.1.6`); reaches wordpress.org once it is committed to SVN (trunk + `tags/0.1.6`).
+- WordPress plugin 0.1.7 (`wordpress-plugin/`): bundles npm agentprose 0.1.7 and the local MCP-B polyfill 6.0.3; reaches WordPress.org only after the separate SVN release (trunk + `tags/0.1.7`).
+- Enonic app 0.1.7 (`enonic-app/`): bundles npm agentprose 0.1.7; release as `enonic-v0.1.7`, then notify Enonic Market after the public Maven repository deploys.
 
 ## [0.1.7] - 2026-12-26
 

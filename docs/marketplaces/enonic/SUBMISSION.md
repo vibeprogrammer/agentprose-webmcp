@@ -1,6 +1,59 @@
-# Submitting agentprose to Enonic Market
+# Updating agentprose on Enonic Market
 
-Steps marked **[Maxim]** need Maxim's own accounts or decisions. Status 2026-12-07: prepare GitHub Release `enonic-v0.1.6` (bundles agentprose 0.1.6 + the index security fixes), wait until `https://salnikov.no/agentprose/maven` serves 0.1.6, then email Market. Assets and listing text are ready in this folder.
+## Current release: 0.1.7 (prepared 2026-12-26)
+
+The app is already listed at https://market.enonic.com/vendors/salnikov/agentprose.
+Use this update procedure, not the historical first-submission draft below.
+Publishing the GitHub Release builds the Maven artifacts; it does **not** update Market.
+
+1. Merge the plugin/app update PR into `webmaxru/agentprose:main` after CI passes.
+2. GitHub → **Releases → Draft a new release** → **Choose a tag** → type
+   `enonic-v0.1.7` → **Create new tag on publish**, target `main`.
+   Title: **agentprose Enonic app 0.1.7**. Leave **Set as the latest release**
+   unticked (the library release `v0.1.7` stays latest), then **Publish release**.
+3. Wait for **Actions → Release Enonic app** to pass. It attaches
+   `agentprose-0.1.7.jar`, `enonic-app-maven-repo-0.1.7.zip` and `SHA256SUMS.txt`.
+   This workflow uses `GITHUB_TOKEN`; no extra account, secret or environment approval.
+4. Wait for the triggered **Docs site → GitHub Pages** deployment to pass.
+   The `github-pages` environment currently has no required reviewer. If repository
+   protection changes and GitHub shows **Review deployments**, approve `github-pages`.
+5. Verify the jar downloads without authentication:
+   `curl -fI https://salnikov.no/agentprose/maven/no/salnikov/agentprose/0.1.7/agentprose-0.1.7.jar`.
+   Coordinates stay `no.salnikov:agentprose:0.1.7`; minimum XP stays **8.0.0**.
+6. **[Maxim] Send the email below to market@enonic.com** from the account used
+   for the existing listing. No new listing or manual jar upload is prescribed by
+   this repository: Market receives the version and public Maven URL by email.
+   Wait for Market to confirm/update the version. This step cannot be done in GitHub.
+
+### Ready-to-send update email
+
+> To: market@enonic.com
+> Subject: agentprose: new version 0.1.7
+>
+> Hi Enonic Market team,
+>
+> Please add version 0.1.7 to https://market.enonic.com/vendors/salnikov/agentprose
+> (app key no.salnikov.agentprose).
+>
+> Maven repository: https://salnikov.no/agentprose/maven
+> groupId: no.salnikov / artifactId: agentprose
+> Version: 0.1.7
+> Jar: https://salnikov.no/agentprose/maven/no/salnikov/agentprose/0.1.7/agentprose-0.1.7.jar
+> Minimum XP version: 8.0.0
+> Changelog: Bundles agentprose 0.1.7 with feature-detected latest WebMCP draft
+> support, output schemas and updated tool inspector. Historical APIs and the
+> locally served MCP-B WebMCP polyfill 6.0.3 remain supported. Includes the existing
+> anonymous/master, renderable-only site index fixes.
+>
+> Release: https://github.com/webmaxru/agentprose/releases/tag/enonic-v0.1.7
+> Docs: https://salnikov.no/agentprose/install/enonic/
+>
+> Thanks,
+> Maxim Salnikov
+
+## Historical first-submission research and drafts (through 2026-12-07)
+
+The remaining 0.1.5/0.1.6 references are retained history, not current release steps.
 
 ## What Enonic asks for (research, 2026-10-25)
 

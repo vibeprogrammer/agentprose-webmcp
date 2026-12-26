@@ -48,12 +48,12 @@ https://github.com/webmaxru/agentprose/tree/main/enonic-app
 - groupId: `no.salnikov`
 - artifactId: `agentprose`
 - App key: `no.salnikov.agentprose`
-- Jar: https://salnikov.no/agentprose/maven/no/salnikov/agentprose/0.1.6/agentprose-0.1.6.jar
+- Jar: https://salnikov.no/agentprose/maven/no/salnikov/agentprose/0.1.7/agentprose-0.1.7.jar
 
 ## Version entry
-- Version: 0.1.6
+- Version: 0.1.7
 - Minimum XP version: 8.0.0
-- Changelog: "Bundles agentprose 0.1.6 and the WebMCP polyfill. /agentprose.json is built as an anonymous visitor on master (safe for public caching) and by default lists only content that renders as a page; Guillotine 8/9 mode unchanged."
+- Changelog: "Bundles agentprose 0.1.7 with feature-detected latest WebMCP draft support, output schemas and updated tool inspector; historical APIs and the locally served MCP-B WebMCP polyfill 6.0.3 remain supported. Includes the existing anonymous/master, renderable-only site index fixes."
 
 ## License files
 `enonic-app/LICENSE.txt` (MIT) and `enonic-app/NOTICE.txt` (agentprose MIT, WebMCP polyfill MIT, lib-asset and lib-portal Apache-2.0).

@@ -12,12 +12,25 @@ This is what wordpress.org requires. [Guideline 8](https://developer.wordpress.o
 
 So each library release becomes a plugin release with a new version number, and WordPress updates (or auto-updates, if the owner turned them on) deliver it to sites. The plugin version follows the library version: plugin 0.1.1 bundles agentprose 0.1.1.
 
+## Release 0.1.7
+
+Merge the update PR after CI passes, then follow the SVN commands below using
+`0.1.7`. **No GitHub tag, Release or deployment approval publishes to
+WordPress.org**: `wordpress-plugin.yml` only checks PHP, standards and version
+consistency. The docs workflow rebuilds the downloadable zip on `main`, but that
+is not the WordPress.org update channel.
+
+Publishing requires the existing WordPress.org committer account **maxious** and
+its SVN password (Profile → Account & Security). Use these only in your local SVN
+client, not in GitHub or chat. There is no WordPress.org publishing secret used
+by this repository's workflows.
+
 ## Updating the bundled library
 
 After an agentprose release is on npm, run this from the repo root:
 
 ```sh
-node wordpress-plugin/sync.mjs 0.1.2      # or: npm run wp:sync -- 0.1.2
+node wordpress-plugin/sync.mjs 0.1.7      # or: npm run wp:sync -- 0.1.7
 ```
 
 With no version it uses `package.json`'s version; `latest` asks npm. It:
@@ -28,7 +41,7 @@ With no version it uses `package.json`'s version; `latest` asks npm. It:
 4. sets `Version:` in `agentprose.php`, `AGENTPROSE_VERSION`, the readme's `Stable tag` and polyfill version, and adds a changelog and upgrade-notice entry (add lines with `--note "…"`);
 5. zips the plugin to `dist/wordpress/agentprose.zip`.
 
-`--plugin-version 0.1.2.1` releases a plugin-only fix on the same library. `node wordpress-plugin/sync.mjs --check` (run in CI) fails if the three version fields disagree or the changelog lacks the version.
+`--plugin-version 0.1.7.1` releases a plugin-only fix on the same library. `node wordpress-plugin/sync.mjs --check` (run in CI) fails if the three version fields disagree or the changelog lacks the version.
 
 Then:
 
@@ -41,8 +54,8 @@ Then:
    rsync -a --delete --exclude .svn wordpress-plugin/agentprose/ svn-agentprose/trunk/
    cd svn-agentprose
    svn add --force trunk && svn status | awk '/^!/{print $2}' | xargs -r svn rm
-   svn cp trunk tags/0.1.2
-   svn ci -m "agentprose 0.1.2" --username maxious   # SVN password: wordpress.org Profile → Account & Security
+   svn cp trunk tags/0.1.7
+   svn ci -m "agentprose 0.1.7" --username maxious   # SVN password: wordpress.org Profile → Account & Security
    ```
    Sites see the update within a few hours. Sites with auto-updates on install it by themselves.
 
