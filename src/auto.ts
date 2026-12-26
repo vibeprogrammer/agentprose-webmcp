@@ -8,6 +8,7 @@ import type { Config, ContentAdapter } from './core/types';
 import { extractPage, extractSite } from './core/extract';
 import { toMarkdown } from './core/markdown';
 import { cloudBase } from './core/cloud';
+import { signalReady } from './core/webmcp';
 import { addScript, base, CLOUD_PATH } from './core/script';
 
 type Factory = (o: Record<string, string>) => ContentAdapter;
@@ -103,4 +104,6 @@ if (!g.instance && typeof Promise !== 'undefined') {
     document.readyState === 'loading'
       ? new Promise((r) => document.addEventListener('DOMContentLoaded', () => r(start()), { once: true }))
       : start();
+  // Announce before DOM readiness/adapter imports, not only once createAgentTools runs.
+  if (w.AgentProseConfig?.register !== false) signalReady(g.ready, w.AgentProseConfig?.legacy !== false);
 }

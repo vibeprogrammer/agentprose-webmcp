@@ -57,7 +57,7 @@ export function sanity(o: SanityOptions): ContentAdapter {
     return json.result;
   };
   const map = (p: any): Post =>
-    finish({ ...p, url: postUrl(o.urlPattern || '/posts/{slug}/', p.slug || p.id), markdown: p.body ? portableText(p.body) : undefined, body: undefined, source: 'sanity' } as Post);
+    finish({ ...p, summary: p.summary ?? undefined, url: postUrl(o.urlPattern || '/posts/{slug}/', p.slug || p.id), markdown: p.body ? portableText(p.body) : undefined, body: undefined, source: 'sanity' } as Post);
   const where = (x: ListOptions) =>
     [
       `_type == $type`,

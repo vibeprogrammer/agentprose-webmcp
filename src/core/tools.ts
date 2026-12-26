@@ -3,6 +3,7 @@ import { extractPage, extractSite, section, toc } from './extract';
 import { loadLib } from './lib';
 import { norm, parseHtml, stripHtml, window_ } from './util';
 import { toMarkdown } from './markdown';
+import { outputSchema } from './output-schemas';
 
 const STR = { type: 'string' } as const;
 const INT = (d: string, min: number, max: number, def: number) => ({ type: 'integer', description: `${d} Default ${def}.`, minimum: min, maximum: max });
@@ -80,7 +81,7 @@ export function buildTools(cfg: Config, src: ContentAdapter, doc: Document = doc
   let siteP: Promise<ReturnType<typeof import('./site-tools').siteExec>> | undefined;
   const site = () => (siteP ||= loadLib().then((L) => L.siteExec({ cfg, src, doc, here, current, resolve, notFound, brief })));
 
-  const ro = { readOnlyHint: true, untrustedContentHint: cfg.untrustedContent !== false };
+  const ro = { readOnlyHint: true, untrustedContentHint: cfg.untrustedContent !== false, audienceHint: 'user' as const };
 
   const defs: ToolDefinition[] = [
     {
@@ -244,7 +245,7 @@ export function buildTools(cfg: Config, src: ContentAdapter, doc: Document = doc
       title: 'Open a page on this site',
       description: 'Opens another page of this site in the current tab (same origin only), e.g. a post found with search_posts, so the user can see it.',
       inputSchema: { type: 'object', properties: { url: REF.url }, required: ['url'] },
-      annotations: { readOnlyHint: false },
+      annotations: { readOnlyHint: false, effectHint: 'modifies', audienceHint: 'user' },
       execute: (i: any = {}) => {
         let u: URL;
         try {
@@ -259,5 +260,5 @@ export function buildTools(cfg: Config, src: ContentAdapter, doc: Document = doc
     });
   }
   const skip = new Set(cfg.exclude || []);
-  return [...defs.filter((d) => !skip.has(d.name)), ...(cfg.tools || [])];
+  return [...defs.filter((d) => !skip.has(d.name)).map((d) => ({ ...d, outputSchema: outputSchema(d.name) })), ...(cfg.tools || [])];
 }
