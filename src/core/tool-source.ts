@@ -14,6 +14,16 @@ export interface ToolView {
   run(t: InspectTool, input: any, opts?: { signal?: AbortSignal }): Promise<any>;
 }
 
+/** Chrome <155 returned a JSON string here; never clone the opaque Tool itself. */
+export function inputSchema(tool: InspectTool): any {
+  try {
+    const schema = typeof tool.inputSchema === 'string' ? JSON.parse(tool.inputSchema) : tool.inputSchema;
+    return schema && typeof schema === 'object' ? schema : {};
+  } catch {
+    return {};
+  }
+}
+
 /** Keep native Tool identities in-realm. ToolSource starts empty and changes asynchronously. */
 export function observeTools(update: (view: ToolView) => void, signal: AbortSignal): void {
   const w = window as any;

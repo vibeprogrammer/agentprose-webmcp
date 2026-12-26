@@ -83,11 +83,15 @@ export async function register(tools: ToolDefinition[], cfg: Config): Promise<Re
   const out: Registration = { mode, registered: [], failed: [], unregister: () => ac.abort() };
   if (!api) return { ...out, mode: 'none' };
   const handles: any[] = [];
+  let stopped = false;
   out.unregister = () => {
+    if (stopped) return;
+    stopped = true;
     ac.abort();
-    handles.forEach((h) => {
+    handles.forEach(({ handle, name }) => {
       try {
-        h?.unregister?.();
+        if (typeof handle?.unregister === 'function') handle.unregister();
+        else if (kind === 'navigator') api.unregisterTool?.(name);
       } catch {
         /* already gone */
       }
@@ -97,8 +101,13 @@ export async function register(tools: ToolDefinition[], cfg: Config): Promise<Re
     tools.map(async (t) => {
       try {
         const def = descriptor(t, kind);
-        const h = kind === 'navigator' ? await api.registerTool(def) : await api.registerTool(def, registrationOptions(cfg, kind, ac.signal));
-        handles.push(h);
+        const options = registrationOptions(cfg, kind, ac.signal);
+        // Live CG draft: second options dictionary. Gated Chromium WebMCPv2:
+        // those members are currently inline on ToolManagerTool. WebIDL ignores
+        // unknown dictionary members / extra arguments. One call supports both;
+        // never retry after permission or validation failures.
+        const h = await api.registerTool(kind === 'tool-manager' ? { ...def, ...options } : def, options);
+        handles.push({ handle: h, name: t.name });
         out.registered.push(t.name);
       } catch (e: any) {
         out.failed.push({ name: t.name, error: e?.name ? `${e.name}: ${e.message}` : String(e) });

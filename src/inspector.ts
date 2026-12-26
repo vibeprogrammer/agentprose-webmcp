@@ -4,7 +4,7 @@
  * Observes ToolSource/Tool.execute where present, then historical modelContext discovery,
  * otherwise agentprose's direct registry. Native Tool objects never cross realms.
  */
-import { observeTools, type ToolView } from './core/tool-source';
+import { observeTools, inputSchema, type ToolView } from './core/tool-source';
 
 const w = window as any;
 
@@ -75,8 +75,9 @@ export async function mount(open = false): Promise<void> {
       <header><b>WebMCP tools on this page</b><div class="mode">${esc(src.mode)}</div></header>
       <div class="list">${src.tools
         .map((t) => {
-          const props = t.inputSchema?.properties || {};
-          const req: string[] = t.inputSchema?.required || [];
+          const schema = inputSchema(t);
+          const props = schema.properties || {};
+          const req: string[] = schema.required || [];
           return `<details data-tool="${esc(t.name)}"><summary><code class="name">${esc(t.name)}</code>${t.annotations?.effectHint === 'none' || (!t.annotations?.effectHint && t.annotations?.readOnlyHint) ? '<span class="ro">read-only</span>' : ''}</summary>
           <div class="body"><p class="desc">${esc(t.description || '')}</p><form>${Object.entries(props).map(([k, s]) => field(k, s, req.includes(k))).join('')}<button class="run" type="submit">Run ${esc(t.name)}</button></form><div class="out"></div></div></details>`;
         })
@@ -96,7 +97,7 @@ export async function mount(open = false): Promise<void> {
         const input: Record<string, unknown> = {};
         new FormData(form).forEach((v, k) => {
           if (v === '') return;
-          const s = t.inputSchema?.properties?.[k];
+          const s = inputSchema(t).properties?.[k];
           input[k] = s?.type === 'integer' || s?.type === 'number' ? Number(v) : v;
         });
         const out = d.querySelector('.out')!;

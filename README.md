@@ -172,13 +172,13 @@ A **private** dataset or token can't go in a page, because every visitor can rea
 
 ## WebMCP spec support
 
-agentprose follows [Chrome's WebMCP updates](https://developer.chrome.com/docs/ai/webmcp/updates) and the [W3C Community Group draft](https://webmachinelearning.github.io/webmcp/) (24 December 2026). These are evolving experimental APIs, not a W3C Standard or a claim of universal browser/agent support.
+agentprose follows [Chrome's WebMCP updates](https://developer.chrome.com/docs/ai/webmcp/updates) and the [W3C Community Group draft](https://webmachinelearning.github.io/webmcp/) (rechecked 26 December 2026). The latest draft and published document-API implementations currently differ; both are supported. These remain experimental APIs, not a W3C Standard or universal browser/agent support.
 
 One canonical tool definition is registered through **one** capability-detected adapter, in this order:
 
 1. **Latest draft:** `window.toolManager.registerTool` with nested `naturalLanguageProperties`, input/output schemas and enum annotations. The inspector observes asynchronous `ToolSource` changes and calls `Tool.execute()` without decoding legitimate string results.
 2. **Chrome document API:** `document.modelContext.registerTool` with an `AbortSignal`, flat schemas and historical boolean annotations; `getTools()` / `executeTool()` for discovery and invocation.
-3. **Older runtimes:** `navigator.modelContext`, unless `legacy: false`, including returned unregister handles.
+3. **Older runtimes:** `navigator.modelContext`, unless `legacy: false`, including registration signals, returned unregister handles and historical `unregisterTool` cleanup.
 4. **No usable API:** the configurable pinned MCP-B polyfill after page load; if disabled or blocked, tools remain callable through `window.AgentProse.instance.call()`.
 
 No dual registration, no polyfill over a working newest API, and no downgrade after a registration/security error. Existing `native` / `legacy` / `none` mode values are unchanged: `native` is a registration-path label, **not proof of browser-agent connectivity**. A polyfill supplies a compatible page API, not a browser's AI agent.
@@ -187,7 +187,9 @@ Built-in output schemas include normal results and returned error envelopes. Cus
 
 `exposedTo` remains an alias for `exposedToOrigins` (the latter wins). The adapter emits the selected generation's spelling. Latest-only `composedUnderAncestorOrigins` is separate from web-to-web visibility; browser-agent frame composition also needs the embedder's `tool-composition` policy. Older document implementations use the historical `tools` policy. Cross-origin visibility/composition is opt-in, never wildcard by default.
 
-Verified on Chrome for Testing **157.0.8103.78**, with experimental web-platform features for the document API, and unflagged for the real MCP-B polyfill/direct paths. The newest Manager/ToolSource shape and navigator fallback are covered by contract fixtures/mocked globals; **native newest-draft and Chrome 160 execution remain unverified**. E2e helpers extract Tool fields inside the browser to avoid Chrome 160's opaque-Tool serialization hazard.
+Verified natively on Chrome for Testing **162.0.8240.0 Canary** (`toolManager` / `ToolSource`) and **157.0.8103.78** (`document.modelContext`), with experimental web-platform features enabled. Unflagged Chromium verifies the real MCP-B and **`@w3c/webmcp-polyfill` 0.2.2** paths, including preinstalled W3C detection and custom polyfill-URL loading. The navigator fallback uses historical contract fixtures. Opaque Tool objects stay in their browser realm; pre-155 JSON-string input schemas remain usable in the inspector.
+
+The v2 adapter accommodates the live draft's second options argument and Chromium's current inline-options dictionary in **one** registration call. See [browser support](docs/browser-support.md) for the versioned contracts, W3C polyfill installation examples, evidence and unverified scenarios.
 
 WebMCP needs HTTPS or localhost. Registration cleanup uses its own abort signal; this does not cancel an already-running call. Execution signals are forwarded to custom tools, but built-in network cancellation is not promised end-to-end. `waitForToolsUntil` is used when present; start the script early—late loading cannot guarantee inclusion in an agent's first snapshot. See [browser support](docs/browser-support.md) for details.
 

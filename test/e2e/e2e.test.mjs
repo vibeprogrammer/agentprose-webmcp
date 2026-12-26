@@ -24,6 +24,13 @@ before(async () => {
   // Fixture: a page that opts out of the MCP-B polyfill.
   mkdirSync(join(root, 'nopoly'), { recursive: true });
   writeFileSync(join(root, 'nopoly/index.html'), `<!doctype html><html><head><title>No polyfill</title><meta property="og:type" content="article"></head><body><article><h1>No polyfill</h1><p>${'Text. '.repeat(30)}</p></article><script src="/agentprose.min.js" defer data-polyfill="off" data-sitemap="false" data-llms="false"></script></body></html>`);
+  // Actual published W3C Open Source polyfill, not the unrelated MCP-B package.
+  mkdirSync(join(root, 'w3c'), { recursive: true });
+  cpSync('node_modules/@w3c/webmcp-polyfill/dist/polyfill.js', join(root, 'w3c/polyfill.js'));
+  for (const preload of [false, true]) {
+    writeFileSync(join(root, 'w3c', preload ? 'preinstalled.html' : 'lazy.html'),
+      `<!doctype html><html><head><title>W3C polyfill</title>${preload ? '<script src="/w3c/polyfill.js"></script>' : ''}</head><body><article><h1>W3C polyfill</h1><p>${'Content. '.repeat(30)}</p></article><script src="/agentprose.min.js" defer data-polyfill="${preload ? 'true' : '/w3c/polyfill.js'}" data-sitemap="false" data-llms="false" data-inspector></script></body></html>`);
+  }
   // Fixture: a page whose CSP forbids inline styles (style-src 'self', as agentprose Cloud's own pages send).
   mkdirSync(join(root, 'csp'), { recursive: true });
   writeFileSync(join(root, 'csp/index.html'), `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="style-src 'self'"><title>Strict CSP</title><meta property="og:type" content="article"></head><body><article><h1>Strict CSP</h1><p>${'Text. '.repeat(30)}</p></article><script src="/agentprose.min.js" defer data-polyfill="off" data-sitemap="false" data-llms="false"></script></body></html>`);
@@ -53,13 +60,23 @@ before(async () => {
     const p = join(indexed, f);
     writeFileSync(p, readFileSync(p, 'utf8').replace('data-inspector', `data-base="${base}indexed/" data-inspector`));
   }
-  native = await chromium.launch({ executablePath: CHROME, args: ['--enable-features=WebMCPTesting', '--enable-experimental-web-platform-features'] });
+  native = await chromium.launch({
+    executablePath: CHROME,
+    args: [
+      '--enable-features=WebMCPTesting',
+      '--enable-experimental-web-platform-features',
+      ...(process.env.WEBMCP_V2 === 'off' ? ['--disable-blink-features=WebMCPv2'] : []),
+    ],
+  });
   plain = await chromium.launch({ executablePath: CHROME });
   const probe = await native.newPage();
   await probe.goto(base + 'nopoly/'); // never let a polyfill satisfy the native capability probe
   hasNative = await probe.evaluate(() => typeof window.toolManager?.registerTool === 'function' || typeof document.modelContext?.registerTool === 'function');
   await probe.close();
-  console.log(`# browser ${native.version()} — native WebMCP ${hasNative ? 'available' : 'NOT available (native tests skipped)'}`);
+  const surface = await native.newPage();
+  await surface.goto(base + 'nopoly/');
+  console.log(`# browser ${native.version()} — native WebMCP ${hasNative ? 'available' : 'NOT available (native tests skipped)'}; selected ${await surface.evaluate(() => window.toolManager?.registerTool ? 'toolManager/ToolSource' : document.modelContext?.registerTool ? 'document.modelContext' : 'none')}`);
+  await surface.close();
 });
 
 after(async () => {
@@ -120,15 +137,43 @@ const callNative = (page, name, input = {}) =>
     try { return JSON.parse(result); } catch { return result; }
   }, [name, input]);
 
-test('native WebMCP: tools register on the selected API with schemas and annotations', async (t) => {
+test('native WebMCP: tools register with schemas and supported annotations', async (t) => {
   if (needsNative(t)) return;
   const { page, errors } = await open(native, 'posts/one-line-install/');
-  const tools = await page.evaluate(async () => (await window.__agentproseTools()).map((t) => ({ name: t.name, ro: t.annotations?.effectHint === 'none' || t.annotations?.readOnlyHint, untrusted: t.annotations?.outputTrustHint === 'untrusted' || t.annotations?.untrustedContentHint, schema: t.inputSchema?.type })));
+  const tools = await page.evaluate(async () => (await window.__agentproseTools()).map((t) => ({ name: t.name, ro: t.annotations?.effectHint === 'none' || t.annotations?.readOnlyHint, untrusted: t.annotations?.outputTrustHint === 'untrusted' || t.annotations?.untrustedContentHint, schema: t.inputSchema?.type, annotations: t.annotations })));
   assert.deepEqual(tools.map((t) => t.name), ['get_citation', 'get_current_article', 'get_post', 'get_related_posts', 'get_section', 'get_site_info', 'get_subscribe_link', 'get_table_of_contents', 'list_posts', 'list_taxonomies', 'search_posts']);
-  assert.ok(tools.every((t) => t.ro === true && t.untrusted === true && t.schema === 'object'));
+  assert.ok(tools.every((t) => t.schema === 'object'), JSON.stringify(tools));
+  // Current Canary's legacy ModelContextTool IDL no longer accepts annotations,
+  // although Tool.annotations still exists and returns null. Do not invent hints.
+  const annotated = tools.filter((tool) => tool.annotations != null);
+  if (await page.evaluate(() => !!window.toolManager?.registerTool)) assert.equal(annotated.length, tools.length);
+  assert.ok(annotated.every((tool) => tool.ro === true && tool.untrusted === true), JSON.stringify(tools));
+  if (!annotated.length) console.log('# native document compatibility API returned null annotations; metadata not asserted');
   const mode = await page.evaluate(async () => (await window.AgentProse.instance.ready).mode);
   assert.equal(mode, 'native');
   assert.deepEqual(errors, []);
+});
+
+test('native WebMCP: destroy removes registered tools from actual browser discovery', async (t) => {
+  if (needsNative(t)) return;
+  const { page, errors } = await open(native, 'nopoly/');
+  const manager = await page.evaluate(() => !!window.toolManager?.registerTool);
+  if (manager) {
+    await page.evaluate(() => {
+      window.__disposeController = new AbortController();
+      window.__disposeSource = new ToolSource(window, { signal: window.__disposeController.signal });
+    });
+    await page.waitForFunction(() => window.__disposeSource.tools.length > 0);
+    await page.evaluate(() => window.AgentProse.instance.destroy());
+    await page.waitForFunction(() => window.__disposeSource.tools.length === 0);
+    await page.evaluate(() => window.__disposeController.abort());
+  } else {
+    assert.ok(await page.evaluate(async () => (await document.modelContext.getTools()).length > 0));
+    await page.evaluate(() => window.AgentProse.instance.destroy());
+    await page.waitForFunction(async () => (await document.modelContext.getTools()).length === 0);
+  }
+  assert.deepEqual(errors, []);
+  await page.close();
 });
 
 test('page load fetches nothing beyond the script until an agent calls a site-wide tool', async (t) => {
@@ -457,7 +502,10 @@ test('latest draft fixture: Manager wins, opaque ToolSource tools execute once, 
       }
     };
     window.toolManager = {
-      registerTool(def, { signal }) {
+      registerTool(def) {
+        // Chromium main currently uses an inline dictionary. Live CG draft uses
+        // a second options argument; unit tests also assert that same signal.
+        const { signal } = def;
         if (!def.naturalLanguageProperties.outputSchema) throw new Error('missing schema');
         defs.set(def.name, def);
         signal.addEventListener('abort', () => { defs.delete(def.name); refresh(); });
@@ -497,4 +545,88 @@ test('latest draft fixture: Manager wins, opaque ToolSource tools execute once, 
   await page.waitForFunction(() => window.__latestFixture.stats().observers === 0);
   assert.deepEqual(errors, []);
   assert.deepEqual(cdn, []);
+});
+
+for (const preload of [false, true]) {
+  test(`published @w3c/webmcp-polyfill 0.2.2: ${preload ? 'preinstalled detection' : 'custom URL loading'}, discovery, inspector and disposal`, async () => {
+    const { page, errors, cdn, requests } = await open(plain, `w3c/${preload ? 'preinstalled' : 'lazy'}.html`);
+    const result = await page.evaluate(async () => {
+      const instance = window.AgentProse.instance;
+      const registration = await instance.ready;
+      const tools = await document.modelContext.getTools();
+      const current = tools.find((tool) => tool.name === 'get_current_article');
+      return {
+        version: window.AgentProse.version,
+        mode: registration.mode,
+        failed: registration.failed,
+        count: tools.length,
+        schema: current.outputSchema,
+        serialized: JSON.stringify(current),
+        result: JSON.parse(await document.modelContext.executeTool(current, {})),
+        direct: await instance.call('get_current_article'),
+      };
+    });
+    assert.equal(result.mode, 'native'); // Path label, NOT native browser provenance.
+    assert.deepEqual(result.failed, []);
+    assert.ok(result.count >= 9);
+    assert.ok(result.schema.anyOf.length > 1);
+    assert.equal(result.serialized, '{}');
+    assert.equal(result.result.title, 'W3C polyfill');
+    assert.equal(result.direct.title, result.result.title);
+    assert.deepEqual(cdn, [], 'no MCP-B injection over W3C API');
+    assert.equal(requests().filter((path) => path === '/w3c/polyfill.js').length, 1);
+
+    const host = page.locator('#agentprose-inspector');
+    await host.locator('details[data-tool="get_current_article"]').waitFor({ state: 'attached' });
+    await host.locator('button.btn').click();
+    const details = host.locator('details[data-tool="get_current_article"]');
+    await details.locator('summary').click();
+    await details.locator('button.run').click();
+    await page.waitForFunction(() => document.getElementById('agentprose-inspector').shadowRoot.querySelector('details[data-tool="get_current_article"] pre')?.textContent.includes('"title": "W3C polyfill"'));
+
+    await page.evaluate(async () => {
+      window.AgentProse.instance.destroy();
+      await window.AgentProse.instance.ready;
+    });
+    await page.waitForFunction(async () => (await document.modelContext.getTools()).length === 0);
+    await page.waitForFunction(() => document.getElementById('agentprose-inspector').shadowRoot.querySelectorAll('details').length === 0);
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+}
+
+test('historical document schema strings remain editable in the inspector without invocation replay', async () => {
+  const init = () => {
+    const context = new EventTarget();
+    const definitions = new Map();
+    context.registerTool = async (definition, { signal }) => {
+      definitions.set(definition.name, definition);
+      signal.addEventListener('abort', () => definitions.delete(definition.name));
+    };
+    context.getTools = async () => [...definitions.values()].map((definition) => ({
+      name: definition.name,
+      description: definition.description,
+      inputSchema: JSON.stringify(definition.inputSchema),
+      annotations: definition.annotations,
+    }));
+    context.executeTool = async (tool, input) => {
+      window.__legacyInvocations = (window.__legacyInvocations || 0) + 1;
+      if (typeof input !== 'string') throw new TypeError('Failed to parse input: expected JSON');
+      return JSON.stringify(await definitions.get(tool.name).execute(JSON.parse(input)));
+    };
+    document.modelContext = context;
+  };
+  const { page, errors } = await open(plain, '?agentprose-inspect', { init });
+  const host = page.locator('#agentprose-inspector');
+  await host.locator('details[data-tool="search_posts"]').waitFor({ state: 'attached' });
+  await host.locator('button.btn').click();
+  const details = host.locator('details[data-tool="search_posts"]');
+  await details.locator('summary').click();
+  await details.locator('input[name="query"]').fill('markdown');
+  await details.locator('input[name="limit"]').fill('2');
+  await details.locator('button.run').click();
+  await page.waitForFunction(() => document.getElementById('agentprose-inspector').shadowRoot.querySelector('details[data-tool="search_posts"] pre')?.textContent.includes('Why agents should get markdown, not HTML'));
+  assert.equal(await page.evaluate(() => window.__legacyInvocations), 2, 'one parser rejection, then one actual execution');
+  assert.deepEqual(errors, []);
+  await page.close();
 });

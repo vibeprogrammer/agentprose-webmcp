@@ -9,7 +9,7 @@ export async function nativeRun(mc: any, t: any, input: any, opts?: { signal?: A
   try {
     r = await mc.executeTool(t, input, opts);
   } catch (e) {
-    if (!(e instanceof TypeError) || !e.message.includes('Failed to parse input')) throw e;
+    if (!(e instanceof TypeError) || !e.message.startsWith('Failed to parse input')) throw e;
     r = await mc.executeTool(t, JSON.stringify(input ?? {}), opts);
   }
   if (typeof r !== 'string') return r;

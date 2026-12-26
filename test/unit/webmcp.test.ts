@@ -3,7 +3,7 @@ import { createAgentTools } from '../../src/index';
 import { instrument, loadPolyfill, register } from '../../src/core/register';
 import { annotations, descriptor, selectApi } from '../../src/core/webmcp';
 import { nativeRun } from '../../src/core/native-run';
-import { observeTools, type ToolView } from '../../src/core/tool-source';
+import { observeTools, inputSchema, type ToolView } from '../../src/core/tool-source';
 import type { ToolDefinition } from '../../src/core/types';
 
 const tool: ToolDefinition = { name: 'test', title: 'Test', description: 'Test tool', execute: () => ({ ok: true }) };
@@ -34,7 +34,7 @@ describe('WebMCP generation adapters', () => {
     expect(older).not.toHaveBeenCalled();
     const [def, options] = newest.mock.calls[0];
     expect(def).toEqual({
-      name: 'test', execute,
+      name: 'test', execute, signal: options.signal,
       naturalLanguageProperties: {
         title: 'Test', description: 'Test tool', inputSchema: { type: 'object', properties: {} }, outputSchema: {},
         annotations: { effectHint: 'none', outputTrustHint: 'untrusted', audienceHint: 'user' },
@@ -199,6 +199,14 @@ describe('execution contracts', () => {
 });
 
 describe('discovery adapters', () => {
+  it('reads object/string/null historical schemas without copying opaque Tool identities', () => {
+    const schema = { type: 'object', properties: { query: { type: 'string' } } };
+    expect(inputSchema({ name: 'object', inputSchema: schema })).toBe(schema);
+    expect(inputSchema(Object.create({ name: 'string', inputSchema: JSON.stringify(schema) }))).toEqual(schema);
+    for (const value of [null, undefined, '{malformed', '"string"', '3']) {
+      expect(inputSchema({ name: 'empty', inputSchema: value })).toEqual({});
+    }
+  });
   it('observes initially-empty ToolSource, replacements/removals, nonenumerable getters and abort', () => {
     win.toolManager = { registerTool() {} };
     let source: any, options: any;

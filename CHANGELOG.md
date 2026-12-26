@@ -9,21 +9,24 @@ Tooling around the library:
 ### Changed
 - WordPress plugin 0.1.6 (`wordpress-plugin/`): bundles agentprose 0.1.6 (`node wordpress-plugin/sync.mjs 0.1.6`); reaches wordpress.org once it is committed to SVN (trunk + `tags/0.1.6`).
 
-## [0.1.7] - 2026-12-24
+## [0.1.7] - 2026-12-26
 
 ### Added
 - Feature-detected latest WebMCP draft adapter (`window.toolManager`, nested schemas/metadata, enum hints and origin-option translation), with document, navigator and polyfill/direct fallback. One selected registration root; no security-error downgrade.
 - Output schemas for built-ins, compatible optional custom output schemas, new enum annotation inputs and latest origin config aliases. Existing public modes, config, error envelopes and analytics are retained.
-- Asynchronous ToolSource discovery and Tool.execute consumption in the inspector, plus capability-detected readiness signaling.
+- Asynchronous ToolSource discovery and Tool.execute consumption in the inspector, plus capability-detected readiness signaling before async bootstrap.
+- Real-browser interoperability tests for the published `@w3c/webmcp-polyfill` 0.2.2: preinstalled detection and standalone custom-URL loading, opaque Tool discovery/execution, inspector controls and lifecycle cleanup. The existing MCP-B default is unchanged.
 
 ### Fixed
 - Chrome 160 opaque Tool serialization hazard in e2e: extract fields inside the browser. Literal new-API string results are preserved; historical JSON-text decoding stays on the old execution path.
 - Arbitrary tool TypeErrors no longer trigger automatic invocation replay. The historical string-input retry requires an explicit input-parser rejection.
 - E2e enables the experimental web-platform features needed by available Chrome 157 and probes native support on a polyfill-disabled fixture.
+- V2 registration options support both the live CG draft's second argument and Chromium's current inline dictionary, in one call. Historical navigator APIs receive the registration AbortSignal and use returned handles or `unregisterTool` where supported.
+- Inspector parses historical JSON-string input schemas without cloning opaque Tool identities.
 
 ### Changed
 - Core gzip budget 10,240 → 11,264 B; core+engine 17,408 → 18,432 B, explicitly allowing the compatibility adapter and output schemas. No lazy-loading redesign or polyfill package change.
-- Spec support docs distinguish native browser evidence from latest-draft contract fixtures. Native latest-draft/Chrome 160 and cross-origin policy scenarios remain unverified.
+- Spec support docs distinguish the latest CG draft, Chromium's gated v2, Chrome's document-API updates and the published W3C polyfill. Native v2 is verified on Chrome for Testing 162.0.8240.0 Canary; the document API is verified on 157.0.8103.78. Historical native and cross-origin policy scenarios remain unverified.
 
 ## [Enonic app 0.1.6] - 2026-12-07
 
